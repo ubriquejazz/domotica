@@ -83,7 +83,7 @@ El MSP430 envía una línea por medida (4800 baud, 8N1, bit-banging); la RP2040 
 | `D: LLENO \| V: 6000L` | zona muerta (< 20 cm): lleno | `{"litros": 6000, "pct": 100, "count": n}` |
 | `ERR: sin eco` | el sensor no responde | `{"error": "ERR: sin eco", "count": n}` |
 
-Un fallo del sensor **nunca** se interpreta como depósito lleno; el dashboard muestra "Error de sensor". Cualquier otra línea (contador de debug, `[ERROR]` de la RP2040) se ignora. La capacidad (`tank_liters`, por defecto 6000) se puede cambiar en `config.json`.
+Un fallo del sensor **nunca** se interpreta como depósito lleno; el dashboard muestra "Error de sensor". Si no llega ningún mensaje en 30 s (`STALE_MS` en `html/functions.js`; el MSP430 mide cada ~4 s) el dashboard muestra "Sin datos" en vez del último nivel, que ya no es fiable. Cualquier otra línea (contador de debug, `[ERROR]` de la RP2040) se ignora. La capacidad (`tank_liters`, por defecto 6000) se puede cambiar en `config.json`.
 
 ## Referencias
 

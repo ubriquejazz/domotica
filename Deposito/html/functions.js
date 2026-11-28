@@ -5,6 +5,13 @@ var reconnectTimer = null;
 var MAX_LOG_LINES = 50;         // el log no puede crecer sin limite (kiosk 24/7)
 var RECONNECT_MS = 5000;
 
+// Watchdog: the MSP430 measures every ~4 s. If no message arrives for
+// STALE_MS (MSP430, RS485, RP2040, RPi script or broker down) the last level
+// is NOT valid any more, so show "Sin datos" instead of a stale number.
+var STALE_MS = 30000;
+var lastDataAt = Date.now();    // reset by every valid message and on page load
+var dataStale = false;          // true while "Sin datos" is being shown
+
 // Append a line to the message log. Uses textContent (never innerHTML) so
 // topics/payloads coming from the broker cannot inject markup, and keeps
 // only the last MAX_LOG_LINES lines.
@@ -119,6 +126,8 @@ function onMessageArrived(message) {
             log('ERROR: payload no es JSON');
             return;
         }
+        lastDataAt = Date.now();    // any valid message proves the chain is alive
+        dataStale = false;
         document.getElementById("timestamp").textContent = lectura.count;
         if (lectura.error) {
             showSensorError(lectura.error);
@@ -175,5 +184,24 @@ function updateLevel(pct, litros) {
     document.getElementById("temp").style.width = levelNum + "px";
 }
 
+// No valid message for STALE_MS: replace the (now unreliable) level
+function showNoData() {
+    document.getElementById("temperatura").textContent = "Sin datos";
+    document.getElementById("temp").style.width = "0px";
+    log('SIN DATOS: ningun mensaje en ' + (STALE_MS / 1000) + ' s');
+}
+
+// Runs every second; acts once per outage (dataStale avoids repeated log lines)
+function checkStale() {
+    if (!dataStale && Date.now() - lastDataAt > STALE_MS) {
+        dataStale = true;
+        showNoData();
+    }
+}
+
 // Kiosk: connect without waiting for a click after every reboot
-window.addEventListener("load", startConnect);
+window.addEventListener("load", function () {
+    lastDataAt = Date.now();
+    setInterval(checkStale, 1000);
+    startConnect();
+});
