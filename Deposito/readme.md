@@ -62,6 +62,29 @@ You can detach from the screen session by pressing `Ctrl+a D`. To come back, use
 
 Paho is web browser based and uses WebSockets to connect to broker (also in the same RPi4)
 
+#### Configuración
+
+`config.json` (RPi) y `html/config.js` (navegador) llevan las credenciales MQTT y **no se suben a git**. Se crean a partir de los ejemplos:
+
+```
+cp config.example.json config.json
+cp html/config.example.js html/config.js
+```
+
+`html/config.js` se sirve a cualquier navegador que abra el dashboard: usa ahí una cuenta del broker **de solo lectura** (suscripción a `topic_temp`), distinta de la que usa `paho_main.py`.
+
+#### Protocolo serie
+
+El MSP430 envía una línea por medida (4800 baud, 8N1, bit-banging); la RP2040 la reenvía tal cual por USB y `paho_main.py` la convierte en JSON:
+
+| Línea | Significado | JSON publicado |
+|-------|-------------|----------------|
+| `D: 52cm \| H: 168cm \| V: 5275L` | medida correcta | `{"litros": 5275, "pct": 88, "count": n}` |
+| `D: LLENO \| V: 6000L` | zona muerta (< 20 cm): lleno | `{"litros": 6000, "pct": 100, "count": n}` |
+| `ERR: sin eco` | el sensor no responde | `{"error": "ERR: sin eco", "count": n}` |
+
+Un fallo del sensor **nunca** se interpreta como depósito lleno; el dashboard muestra "Error de sensor". Cualquier otra línea (contador de debug, `[ERROR]` de la RP2040) se ignora. La capacidad (`tank_liters`, por defecto 6000) se puede cambiar en `config.json`.
+
 ## Referencias
 
 - DIY or BUY aleman: [video](https://www.youtube.com/watch?v=jriRW4rGQp4&t=224s)

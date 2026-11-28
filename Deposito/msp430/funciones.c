@@ -60,7 +60,14 @@ char* copy_str(const char* src, char* dest) {
 }
 
 void process_meas(unsigned long ciclos, char* out_buffer) {
-    unsigned long distancia_cm = ciclos / 3; 
+    // Sin medida valida: NUNCA se debe interpretar como "deposito lleno".
+    if (ciclos == MEAS_ERROR || ciclos == 0) {
+        out_buffer = copy_str("ERR: sin eco\r\n", out_buffer);
+        *out_buffer = '\0';
+        return;
+    }
+
+    unsigned long distancia_cm = ciclos / 3;
     long altura_agua_cm = 220 - distancia_cm;
 
     // Caso Depósito Lleno / Zona muerta

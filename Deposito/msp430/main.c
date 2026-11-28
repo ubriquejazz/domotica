@@ -68,13 +68,13 @@ compute_cycles(unsigned long max) {
             __delay_cycles(1); 
         }
 
+    // Los bucles de arriba no se tocan: el factor ciclos/3 -> cm de
+    // process_meas() esta calibrado con su tiempo por iteracion.
     if (timeout1 > max) {
-        print("Error: Timeout inicial\r\n");
-        return 0;
+        return MEAS_ERROR;  // el sensor no responde
     }
     if (timeout2 > max) {
-        print("Error: Timeout\r\n");
-        return 0;
+        return MEAS_ERROR;  // ECHO atascado en ALTO
     }
     return duracion_ciclos;
 }

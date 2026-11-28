@@ -1,62 +1,103 @@
+import json
+import os
+import re
+import sys
+import time
+
 import paho.mqtt.client as mqtt
-from json import load
-import sys, serial, time, ujson
-    
-# --- Config ---
-try:
-    with open("config.json", "r") as f:
-        config = load(f)
-except FileNotFoundError:
-    print("Error: config.json not found on this Raspberry Pi!")
-    sys.exit(1)
+import serial
 
-mqtt_server = config["mqtt_server"]
-mqtt_user = config["mqtt_user"]
-mqtt_pass = config["mqtt_pass"]
+HERE = os.path.dirname(os.path.abspath(__file__))
 
-topic_pub = config["topic_temp"]  # Will resolve to "tanque/ciclos"
-client_id = "RPi_e0d3738fd6ed"
-
-# Configuración del Puerto Serie (ajusta el puerto según tu Raspberry)
-# Para la RP2040 conectada por USB suele ser /dev/ttyACM0
+# Puerto serie de la RP2040 (por USB suele ser /dev/ttyACM0)
 SER_PORT = "/dev/ttyACM0"
 BAUD_RATE = 115200
+CLIENT_ID = "RPi_e0d3738fd6ed"
+RETRY_S = 5
 
-client = mqtt.Client(client_id)
-if mqtt_user and mqtt_pass:
-    client.username_pw_set(mqtt_user, mqtt_pass)
+# Formato de linea que llega de la RP2040 (ver readme.md, "Protocolo serie"):
+#   "D: 52cm | H: 168cm | V: 5275L"   medida correcta
+#   "D: LLENO | V: 6000L"             deposito lleno
+#   "ERR: sin eco"                    el sensor no responde
+RE_LITROS = re.compile(r"V:\s*(\d+)\s*L")
 
-try:
-    client.connect(mqtt_server, 1883)
+
+def load_config():
+    try:
+        with open(os.path.join(HERE, "config.json"), "r") as f:
+            return json.load(f)
+    except FileNotFoundError:
+        print("Error: config.json not found (copy config.example.json)!")
+        sys.exit(1)
+
+
+def parse_line(line, tank_l):
+    """Devuelve el dict a publicar, o None si la linea no es una medida."""
+    m = RE_LITROS.search(line)
+    if m:
+        litros = min(int(m.group(1)), tank_l)
+        return {"litros": litros, "pct": round(litros * 100 / tank_l)}
+    if line.startswith("ERR"):
+        return {"error": line}
+    return None  # contador de debug, "Cicles:", [ERROR] de la RP2040...
+
+
+def make_client(config):
+    try:  # paho-mqtt >= 2.0 exige indicar la version de la API de callbacks
+        client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, CLIENT_ID)
+    except AttributeError:  # paho-mqtt 1.x
+        client = mqtt.Client(CLIENT_ID)
+    if config.get("mqtt_user") and config.get("mqtt_pass"):
+        client.username_pw_set(config["mqtt_user"], config["mqtt_pass"])
+    return client
+
+
+def main():
+    config = load_config()
+    topic_pub = config["topic_temp"]  # p.ej. "home/tanque/ciclos"
+    tank_l = config.get("tank_liters", 6000)
+
+    client = make_client(config)
+    # connect_async + loop_start: si el broker aun no esta disponible
+    # (arranque de la RPi) paho reintenta solo, sin abortar el programa.
+    client.connect_async(config["mqtt_server"], 1883)
     client.loop_start()
-except Exception as e:
-    print(f"Could not connect to MQTT Broker at {mqtt_server}: {e}")
-    sys.exit(1)
 
-try:
-    ser = serial.Serial(SER_PORT, BAUD_RATE, timeout=1)
-    print("Leyendo datos de la RP2040...")
+    ser = None
     count = 0
-    while True:
-        if ser.in_waiting > 0:
-            # Leer la línea que envía la RP2040
-            linea = ser.readline().decode('utf-8').strip()
-            
-            if linea.isdigit(): # Asegurarnos 
-                payload = {
-                    "temp": int(linea),
-                    "count": count
-                }
-                
-                msg = ujson.dumps(payload).encode('utf-8')      
-                client.publish(topic_pub, msg)
-                print("Sent to Web Dashboard:", payload)
-                count += 1
-            
-                
-        time.sleep(0.1)
+    try:
+        while True:
+            try:
+                if ser is None:
+                    ser = serial.Serial(SER_PORT, BAUD_RATE, timeout=1)
+                    print("Leyendo datos de la RP2040...")
+                raw = ser.readline()  # bloquea hasta 1 s (timeout)
+            except (serial.SerialException, OSError) as e:
+                print(f"Puerto serie {SER_PORT}: {e}; reintento en {RETRY_S}s")
+                if ser is not None:
+                    ser.close()
+                    ser = None
+                time.sleep(RETRY_S)
+                continue
 
-except KeyboardInterrupt:
-    print("Cerrando programa...")
-    ser.close()
-    client.loop_stop()
+            if not raw:
+                continue
+            line = raw.decode("utf-8", errors="replace").strip()
+            payload = parse_line(line, tank_l)
+            if payload is None:
+                continue
+
+            payload["count"] = count
+            client.publish(topic_pub, json.dumps(payload))
+            print("Sent to Web Dashboard:", payload)
+            count += 1
+    except KeyboardInterrupt:
+        print("Cerrando programa...")
+    finally:
+        if ser is not None:
+            ser.close()
+        client.loop_stop()
+
+
+if __name__ == "__main__":
+    main()

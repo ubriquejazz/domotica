@@ -7,7 +7,7 @@ An ecleptic varity of project used at home;
 En el garaje, el motor se arranca cuando queramos inyectar agua al deposito y/o cargar las baterias.
 
 - *Problema*: no se sabe por donde esta el nivel!
-- **6L Deposito**:
+- **6000 L Deposito**:
     - micros/MSP430/deposito: codigo en C
     - micros/img: esquematico/layout KiCad
 
