@@ -1,20 +1,57 @@
 var client = null;
+var userDisconnected = false;   // true tras pulsar "Desconectar": no reconectar
+var reconnectTimer = null;
 
-// Called after form input is processed
-function startConnect() {
-    var status = document.getElementById("boilerStatus");
-    status.style.color = "#f1c40f"; // Yellow
-    status.innerText = "● Conectando...";
+var MAX_LOG_LINES = 50;         // el log no puede crecer sin limite (kiosk 24/7)
+var RECONNECT_MS = 5000;
 
-    // Generate a random client ID
-    var clientID = "clientID-" + parseInt(Math.random() * 1000);
-    var port = "8083";
-    var host = window.APP_CONFIG.mqtt_server; 
-
-    // Print output for the user in the messages div
+// Append a line to the message log. Uses textContent (never innerHTML) so
+// topics/payloads coming from the broker cannot inject markup, and keeps
+// only the last MAX_LOG_LINES lines.
+function log(text) {
     var messagesDiv = document.getElementById("messages");
-    messagesDiv.innerHTML += '<span>Connecting to: ' + host + ' on port: ' + port + '</span><br/>';
-    messagesDiv.innerHTML += '<span>Using the following client value: ' + clientID + '</span><br/>';
+    var span = document.createElement("span");
+    span.textContent = text;
+    messagesDiv.appendChild(span);
+    messagesDiv.appendChild(document.createElement("br"));
+    while (messagesDiv.childNodes.length > MAX_LOG_LINES * 2) {  // span + br
+        messagesDiv.removeChild(messagesDiv.firstChild);
+    }
+}
+
+function setStatus(color, text) {
+    var status = document.getElementById("boilerStatus");
+    status.style.color = color;
+    status.innerText = text;
+}
+
+function scheduleReconnect() {
+    if (userDisconnected || reconnectTimer) return;
+    reconnectTimer = setTimeout(function () {
+        reconnectTimer = null;
+        startConnect();
+    }, RECONNECT_MS);
+}
+
+// Called by the "Conectar" button and automatically on page load
+function startConnect() {
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+    if (client && client.isConnected()) return;
+    userDisconnected = false;
+
+    setStatus("#f1c40f", "● Conectando..."); // Yellow
+
+    // Generate a random client ID (enough entropy to avoid collisions, which
+    // make the broker drop the older client)
+    var clientID = "clientID-" + Math.random().toString(16).slice(2, 10);
+    var port = "8083";
+    var host = window.APP_CONFIG.mqtt_server;
+
+    log('Connecting to: ' + host + ' on port: ' + port);
+    log('Using the following client value: ' + clientID);
 
     // Initialize new Paho client connection, callback handlers
     client = new Paho.MQTT.Client(host, Number(port), clientID);
@@ -26,62 +63,70 @@ function startConnect() {
         userName: window.APP_CONFIG.mqtt_user,
         password: window.APP_CONFIG.mqtt_pass,
         onSuccess: onConnect,
+        onFailure: onConnectFailure,
     //    keepAliveInterval: 30, // Sends a ping every 30 seconds
     //    timeout: 3,            // Gives up on after 3 seconds
     });
 }
 
-function subscribe(topic) { 
-    var messagesDiv = document.getElementById("messages");
-    client.subscribe(topic);  
-    messagesDiv.innerHTML += `<span>Subscribing to: ${topic}</span><br/>`;
+function subscribe(topic) {
+    client.subscribe(topic);
+    log('Subscribing to: ' + topic);
 }
 
 // Called when the client connects
 function onConnect() {
-    var status = document.getElementById("boilerStatus");
-    status.style.color = "#2ecc71"; // Green
-    status.innerText = "● Conectado";
+    setStatus("#2ecc71", "● Conectado"); // Green
 
     subscribe(window.APP_CONFIG.topic_temp);
     // TODO: Add more subscribers
 }
 
+// Called when the first connection attempt fails (e.g. broker still booting)
+function onConnectFailure(responseObject) {
+    setStatus("#e74c3c", "● Desconectado"); // Red
+    log('ERROR: ' + (responseObject && responseObject.errorMessage));
+    scheduleReconnect();
+}
+
 // Called when the client loses its connection
 function onConnectionLost(responseObject) {
-    var status = document.getElementById("boilerStatus");
-    status.style.color = "#e74c3c"; // Red
-    status.innerText = "● Desconectado";
+    setStatus("#e74c3c", "● Desconectado"); // Red
 
-    document.getElementById("messages").innerHTML += '<span>ERROR: Connection lost</span><br/>';
+    log('ERROR: Connection lost');
     if (responseObject.errorCode !== 0) {
-        document.getElementById("messages").innerHTML += '<span>ERROR: ' + + responseObject.errorMessage + '</span><br/>';
+        log('ERROR: ' + responseObject.errorMessage);
     }
+    scheduleReconnect();
 }
 
 function debug_response(topic, value) {
-    var date = new Date();
-    var messagesDiv = document.getElementById("messages");
-    messagesDiv.innerHTML +=
-        '<span>' + date.getFullYear() + "/" + (date.getMonth() + 1) + "/" + date.getDate() +
-        "-" + date.getHours() + ":" + date.getMinutes() + ":" + date.getSeconds() + ": " +
-        topic + '  | ' + value + '</span><br/>';
+    log(new Date().toLocaleString() + ": " + topic + '  | ' + value);
 }
 
 // Called when a message arrives
 function onMessageArrived(message) {
     var topic = message.destinationName;
     var value = message.payloadString;
-    var lectura;
     debug_response(topic, value);
     var topicRecibido = topic.toString();
     if (topicRecibido === window.APP_CONFIG.topic_temp) {
-        lectura = JSON.parse(message.payloadString);
-        console.log("Temp y timestamp del RP2040.");
-        document.getElementById("timestamp").innerHTML = lectura.count;
-        updateTemperature(lectura.temp);
-    }   
-    // TODO: Add more subscribers  
+        var lectura;
+        try {
+            lectura = JSON.parse(value);
+        } catch (e) {
+            console.error("Payload no es JSON:", value);
+            log('ERROR: payload no es JSON');
+            return;
+        }
+        document.getElementById("timestamp").textContent = lectura.count;
+        if (lectura.error) {
+            showSensorError(lectura.error);
+        } else {
+            updateLevel(lectura.pct, lectura.litros);
+        }
+    }
+    // TODO: Add more subscribers
     else {
         console.log("Topic desconocido: " + topicRecibido);
     }
@@ -89,24 +134,46 @@ function onMessageArrived(message) {
 
 // Called when the disconnection button is pressed
 function startDisconnect() {
-    var messagesDiv = document.getElementById("messages");
-    messagesDiv.innerHTML += '<span>Disconnected</span><br/>';
-    client.disconnect();
+    userDisconnected = true;
+    if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+    }
+    log('Disconnected');
+    if (client && client.isConnected()) {
+        client.disconnect();
+    }
 }
 
-function updateTemperature(temperatura) {
-    var tempNum = parseFloat(temperatura) % 100;
-    if (isNaN(tempNum)) {
-        console.error("Invalid value received:", temperatura);
-        return; 
-    }
-    document.getElementById("temperatura").innerHTML = tempNum + " %";
-    
-    // Calculate and round colors using our clean number
-    var color_R = Math.round((tempNum / 100.0) * 255);
-    var color_B = Math.round(((100.0 - tempNum) / 100.0) * 255);
-    document.getElementById("temp").style.backgroundColor = "rgb(" + color_R + ", 0, " + color_B + ")";
-    
-    // Update the progress bar width
-    document.getElementById("temp").style.width = tempNum + "px";
+// The sensor reported it cannot measure: never show a stale/"full" level
+function showSensorError(msg) {
+    document.getElementById("temperatura").textContent = "Error de sensor";
+    document.getElementById("temp").style.width = "0px";
+    log('SENSOR: ' + msg);
 }
+
+// pct: 0..100, litros: optional
+function updateLevel(pct, litros) {
+    var levelNum = parseFloat(pct);
+    if (isNaN(levelNum)) {
+        console.error("Invalid value received:", pct);
+        return;
+    }
+    levelNum = Math.max(0, Math.min(100, levelNum));
+
+    var text = levelNum + " %";
+    if (litros !== undefined) {
+        text += " (" + litros + " L)";
+    }
+    document.getElementById("temperatura").textContent = text;
+
+    var color_R = Math.round((levelNum / 100.0) * 255);
+    var color_B = Math.round(((100.0 - levelNum) / 100.0) * 255);
+    document.getElementById("temp").style.backgroundColor = "rgb(" + color_R + ", 0, " + color_B + ")";
+
+    // Update the progress bar width
+    document.getElementById("temp").style.width = levelNum + "px";
+}
+
+// Kiosk: connect without waiting for a click after every reboot
+window.addEventListener("load", startConnect);
