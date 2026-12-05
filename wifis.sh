@@ -59,7 +59,7 @@ case "${1:-}" in
     ;;
   *)
     echo "Usage:" >&2
-    echo "  $0 sync [0|1]   Add/update all profiles (optionally activate 0 or 1)" >&2
+    echo "  $0 sync [0|1]   Add/update all profiles" >&2
     echo "  $0 use 0|1      Activate profile 0 or 1" >&2
     exit 1
     ;;
