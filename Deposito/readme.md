@@ -5,8 +5,8 @@ Measures the water level of the garage tank (6000 L) with an ultrasonic sensor a
 ![](fig/garaje.png)
 
 ```
- sensor ─▶ MSP430 ──RS485──▶ RP2040 ──USB──▶ Raspberry Pi ──MQTT──▶ Web dashboard
-                     (measures every 4 s)               (paho_main.py)  (broker)  (html/)
+sensor ─▶ MSP430 ──RS485──▶ RP2040 ──USB──▶ Raspberry Pi ──MQTT──▶ Web dashboard
+(measures every 4 s)                       (paho_main.py)  (broker)  (html/)
 ```
 
 | Folder | What it does |
