@@ -9,12 +9,16 @@ esp.osdebug(None)
 import gc
 gc.collect()
 
-ssid = 'Flybox_3AE8'
-password = '34823743'
+WIFI_NETWORKS = [
+    ("Flybox_3AE8", "34823743"),  # index 0
+    ("TP-Link_4F3A", "5ve4kvD7"), # index 1
+]
+SELECTED_INDEX = 0  # change to 1 for the second network
 
 mqtt_server = '192.168.1.104'
 client_id = ubinascii.hexlify(machine.unique_id())
 
+ssid, password = WIFI_NETWORKS[SELECTED_INDEX]
 station = network.WLAN(network.STA_IF)
 station.active(True)
 station.connect(ssid, password)
