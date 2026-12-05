@@ -73,7 +73,7 @@ def main():
                     print("Leyendo datos de la RP2040...")
                 raw = ser.readline()  # bloquea hasta 1 s (timeout)
             except (serial.SerialException, OSError) as e:
-                print(f"Puerto serie {SER_PORT}: {e}; reintento en {RETRY_S}s")
+                print(f"{e}; retry in {RETRY_S}s")
                 if ser is not None:
                     ser.close()
                     ser = None
@@ -92,7 +92,7 @@ def main():
             print("Sent to Web Dashboard:", payload)
             count += 1
     except KeyboardInterrupt:
-        print("Cerrando programa...")
+        print("Closing...")
     finally:
         if ser is not None:
             ser.close()
