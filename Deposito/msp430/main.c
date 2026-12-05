@@ -139,7 +139,7 @@ void __attribute__ ((interrupt(TIMERA0_VECTOR))) Timer_A (void)
 {
     wake_counter++;                           // Add 1 second to our count
     
-    if (wake_counter >= WAKEUP_TIME) {                  // Check for 4 seconds
+    if (wake_counter >= WAKEUP_TIME) {        // Check for 4 seconds
         wake_counter = 0;                     // Reset counter
         __bic_SR_register_on_exit(LPM3_bits); // Wake up the main loop
     }
